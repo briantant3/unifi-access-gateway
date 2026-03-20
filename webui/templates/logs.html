@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+
+{% block title %}日志查看 - UniFi Access Gateway{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">日志统计</h2>
+        <button class="btn btn-secondary btn-sm" onclick="location.reload()">
+            🔄 刷新
+        </button>
+    </div>
+
+    <div class="grid grid-4">
+        <div class="stat-card">
+            <div class="stat-value">{{ stats.total_files }}</div>
+            <div class="stat-label">日志文件数</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">{{ "%.2f"|format(stats.total_size_mb) }}</div>
+            <div class="stat-label">总大小 (MB)</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">{{ stats.oldest_file.name if stats.oldest_file else '-' }}</div>
+            <div class="stat-label">最早文件</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">{{ stats.newest_file.name if stats.newest_file else '-' }}</div>
+            <div class="stat-label">最新文件</div>
+        </div>
+    </div>
+
+    <div style="margin-top: 20px; display: flex; gap: 10px;">
+        <button class="btn btn-danger btn-sm" onclick="cleanupLogs()">
+            🗑️ 清理旧日志
+        </button>
+        <button class="btn btn-secondary btn-sm" onclick="exportLogs()">
+            📥 导出日志
+        </button>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">应用日志</h2>
+    </div>
+    <div class="code-block" style="max-height: 400px; overflow-y: auto;">
+        {% if app_logs %}
+            {% for line in app_logs %}
+                <div>{{ line }}</div>
+            {% endfor %}
+        {% else %}
+            <p style="color: #6c757d;">暂无应用日志</p>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">错误日志</h2>
+    </div>
+    <div class="code-block" style="max-height: 400px; overflow-y: auto; background: #fff5f5;">
+        {% if error_logs %}
+            {% for line in error_logs %}
+                <div style="color: #721c24;">{{ line }}</div>
+            {% endfor %}
+        {% else %}
+            <p style="color: #6c757d;">暂无错误日志</p>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">Access API 日志</h2>
+    </div>
+    <p style="color: #6c757d; margin-bottom: 15px;">
+        从 UniFi Access 系统获取的门禁操作日志
+    </p>
+    <div style="display: flex; gap: 10px; margin-bottom: 15px;">
+        <select id="logTopic" class="form-input" style="width: auto;">
+            <option value="all">所有日志</option>
+            <option value="door_openings">门禁开启</option>
+            <option value="critical">关键事件</option>
+            <option value="admin_activity">管理员活动</option>
+            <option value="visitor">访客记录</option>
+        </select>
+        <input type="number" id="logHours" class="form-input" style="width: 100px;" value="24" placeholder="小时">
+        <button class="btn btn-primary btn-sm" onclick="fetchAccessLogs()">
+            查询
+        </button>
+    </div>
+    <div id="accessLogsContainer" class="code-block" style="max-height: 400px; overflow-y: auto;">
+        <p style="color: #6c757d;">点击"查询"按钮获取 Access 日志</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // 清理日志
+    async function cleanupLogs() {
+        if (!confirm('确定要清理旧日志吗？默认保留 30 天的日志。')) {
+            return;
+        }
+
+        try {
+            const data = await apiRequest('/api/v1/system/logs/cleanup', {
+                method: 'POST'
+            });
+            showAlert(`清理完成，共清理 ${data.result.cleaned_count} 个文件`, 'success');
+            setTimeout(() => location.reload(), 1000);
+        } catch (e) {
+            showAlert('清理失败: ' + e.message, 'error');
+        }
+    }
+
+    // 导出日志
+    function exportLogs() {
+        // 导出当前显示的日志
+        const appLogs = document.querySelector('.code-block').innerText;
+        const blob = new Blob([appLogs], { type: 'text/plain;charset=utf-8;' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `gateway_logs_${new Date().toISOString().slice(0,10)}.txt`;
+        link.click();
+    }
+
+    // 获取 Access 日志
+    async function fetchAccessLogs() {
+        const topic = document.getElementById('logTopic').value;
+        const hours = document.getElementById('logHours').value;
+        const container = document.getElementById('accessLogsContainer');
+
+        container.innerHTML = '<p style="color: #6c757d;">加载中...</p>';
+
+        try {
+            const data = await apiRequest(`/api/v1/logs?topic=${topic}&since=${Date.now()/1000 - hours*3600}&until=${Date.now()/1000}`);
+
+            if (data.logs && data.logs.length > 0) {
+                let html = '';
+                data.logs.forEach(log => {
+                    const time = new Date(log.timestamp * 1000).toLocaleString();
+                    html += `<div style="margin-bottom: 8px; padding: 8px; background: #f8f9fa; border-radius: 4px;">`;
+                    html += `<div style="color: #6c757d; font-size: 12px;">${time}</div>`;
+                    html += `<div>${log.message || JSON.stringify(log)}</div>`;
+                    html += `</div>`;
+                });
+                container.innerHTML = html;
+            } else {
+                container.innerHTML = '<p style="color: #6c757d;">该时间段内没有日志记录</p>';
+            }
+        } catch (e) {
+            container.innerHTML = `<p style="color: #dc3545;">获取失败: ${e.message}</p>`;
+        }
+    }
+</script>
+{% endblock %}

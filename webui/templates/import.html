@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+
+{% block title %}批量导入 - UniFi Access Gateway{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">批量导入用户</h2>
+        <a href="/api/v1/import/users/template" class="btn btn-secondary btn-sm">
+            📥 下载模板
+        </a>
+    </div>
+
+    <div class="alert alert-info">
+        <strong>CSV 格式说明：</strong><br>
+        第一行可以是表头（会被跳过），每行一个用户，格式如下：<br>
+        <code>姓,名,邮箱,工号,NFC卡号,PIN码</code><br><br>
+        示例：<br>
+        <code>张,三,zhangsan@example.com,10001,ABC123,123456</code><br>
+        <code>李,四,lisi@example.com,10002,DEF456,654321</code>
+    </div>
+
+    <form id="importForm" enctype="multipart/form-data">
+        <div class="form-group">
+            <label class="form-label">选择 CSV 文件</label>
+            <input type="file" name="file" class="form-input" accept=".csv" required>
+            <p class="form-hint">支持 UTF-8 编码的 CSV 文件，可包含中文</p>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label">
+                <input type="checkbox" name="skip_first_row" checked>
+                跳过第一行（表头）
+            </label>
+        </div>
+
+        <button type="submit" class="btn btn-primary">
+            📤 开始导入
+        </button>
+    </form>
+</div>
+
+<!-- 导入结果 -->
+<div id="importResult" class="card" style="display: none;">
+    <div class="card-header">
+        <h2 class="card-title">导入结果</h2>
+    </div>
+    <div id="resultContent"></div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">导入说明</h2>
+    </div>
+    <div style="color: #6c757d;">
+        <h4 style="margin-bottom: 10px;">支持的字段</h4>
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>字段</th>
+                    <th>必填</th>
+                    <th>说明</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>姓</td>
+                    <td>✅</td>
+                    <td>用户的姓氏</td>
+                </tr>
+                <tr>
+                    <td>名</td>
+                    <td>✅</td>
+                    <td>用户的名字</td>
+                </tr>
+                <tr>
+                    <td>邮箱</td>
+                    <td>❌</td>
+                    <td>用户邮箱地址</td>
+                </tr>
+                <tr>
+                    <td>工号</td>
+                    <td>❌</td>
+                    <td>员工编号</td>
+                </tr>
+                <tr>
+                    <td>NFC卡号</td>
+                    <td>❌</td>
+                    <td>要分配的 NFC 卡号</td>
+                </tr>
+                <tr>
+                    <td>PIN码</td>
+                    <td>❌</td>
+                    <td>门禁 PIN 码</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h4 style="margin: 20px 0 10px;">注意事项</h4>
+        <ul style="margin-left: 20px;">
+            <li>文件必须使用 UTF-8 编码以支持中文</li>
+            <li>如果 NFC 卡号或 PIN 码分配失败，用户仍会创建成功</li>
+            <li>导入过程中请保持网络连接稳定</li>
+            <li>建议先下载模板，按模板格式填写数据</li>
+        </ul>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    document.getElementById('importForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+
+        const formData = new FormData(this);
+
+        // 显示加载状态
+        const submitBtn = this.querySelector('button[type="submit"]');
+        const originalText = submitBtn.textContent;
+        submitBtn.textContent = '导入中...';
+        submitBtn.disabled = true;
+
+        try {
+            const response = await fetch('/api/v1/import/users', {
+                method: 'POST',
+                body: formData
+            });
+
+            const data = await response.json();
+
+            // 显示结果
+            const resultDiv = document.getElementById('importResult');
+            const resultContent = document.getElementById('resultContent');
+
+            let html = '';
+
+            if (response.ok) {
+                html += `<div class="alert ${data.results.failed.length === 0 ? 'alert-success' : 'alert-warning'}">`;
+                html += `<strong>${data.message}</strong>`;
+                html += `</div>`;
+
+                // 成功列表
+                if (data.results.success.length > 0) {
+                    html += '<h4 style="margin: 20px 0 10px;">成功导入的用户</h4>';
+                    html += '<table class="table"><thead><tr><th>行号</th><th>姓名</th><th>用户ID</th></tr></thead><tbody>';
+                    data.results.success.forEach(item => {
+                        html += `<tr><td>${item.row}</td><td>${item.name}</td><td>${item.user_id}</td></tr>`;
+                    });
+                    html += '</tbody></table>';
+                }
+
+                // 失败列表
+                if (data.results.failed.length > 0) {
+                    html += '<h4 style="margin: 20px 0 10px; color: #dc3545;">导入失败</h4>';
+                    html += '<table class="table"><thead><tr><th>行号</th><th>数据</th><th>错误</th></tr></thead><tbody>';
+                    data.results.failed.forEach(item => {
+                        html += `<tr><td>${item.row}</td><td>${item.data.join(', ')}</td><td style="color: #dc3545;">${item.error}</td></tr>`;
+                    });
+                    html += '</tbody></table>';
+                }
+            } else {
+                html += `<div class="alert alert-error"><strong>导入失败：</strong>${data.error || '未知错误'}</div>`;
+            }
+
+            resultContent.innerHTML = html;
+            resultDiv.style.display = 'block';
+
+            // 滚动到结果区域
+            resultDiv.scrollIntoView({ behavior: 'smooth' });
+
+        } catch (e) {
+            showAlert('导入失败: ' + e.message, 'error');
+        } finally {
+            submitBtn.textContent = originalText;
+            submitBtn.disabled = false;
+        }
+    });
+</script>
+{% endblock %}

@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+
+{% block title %}门禁管理 - UniFi Access Gateway{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">门禁列表</h2>
+        <button class="btn btn-secondary btn-sm" onclick="location.reload()">
+            🔄 刷新
+        </button>
+    </div>
+
+    {% if error %}
+    <div class="alert alert-error">
+        <strong>获取数据失败</strong><br>
+        {{ error }}
+    </div>
+    {% endif %}
+
+    {% if doors %}
+    <table class="table">
+        <thead>
+            <tr>
+                <th>名称</th>
+                <th>完整名称</th>
+                <th>门状态</th>
+                <th>门锁状态</th>
+                <th>操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for door in doors %}
+            <tr>
+                <td>{{ door.name or '-' }}</td>
+                <td>{{ door.full_name or door.id }}</td>
+                <td>
+                    <span class="badge {% if door.door_position_status == 'closed' %}badge-success{% else %}badge-warning{% endif %}">
+                        {% if door.door_position_status == 'closed' %}
+                            🚪 关闭
+                        {% elif door.door_position_status == 'open' %}
+                            🚪 打开
+                        {% else %}
+                            ❓ {{ door.door_position_status or '未知' }}
+                        {% endif %}
+                    </span>
+                </td>
+                <td>
+                    <span class="badge {% if door.door_lock_relay_status == 'lock' %}badge-success{% else %}badge-warning{% endif %}">
+                        {% if door.door_lock_relay_status == 'lock' %}
+                            🔒 锁定
+                        {% elif door.door_lock_relay_status == 'unlock' %}
+                            🔓 解锁
+                        {% else %}
+                            ❓ {{ door.door_lock_relay_status or '未知' }}
+                        {% endif %}
+                    </span>
+                </td>
+                <td>
+                    <button class="btn btn-primary btn-sm" onclick="unlockDoor('{{ door.id }}', '{{ door.name or door.id }}')">
+                        🔓 开锁
+                    </button>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <div style="text-align: center; padding: 60px 20px;">
+        <div style="font-size: 48px; margin-bottom: 20px;">🚪</div>
+        <h3 style="color: #333; margin-bottom: 10px;">暂无门禁数据</h3>
+        <p style="color: #6c757d;">
+            {% if error %}
+                请检查 UniFi Access 连接配置
+            {% else %}
+                请确保 Access 系统已配置门禁设备
+            {% endif %}
+        </p>
+    </div>
+    {% endif %}
+</div>
+
+<div class="grid grid-2">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">批量操作</h2>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+            <button class="btn btn-secondary" onclick="showEmergencyModal()">
+                🚨 紧急模式
+            </button>
+            <button class="btn btn-secondary" onclick="exportDoors()">
+                📥 导出列表
+            </button>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">门禁日志</h2>
+        </div>
+        <p style="color: #6c757d; margin-bottom: 15px;">
+            查看门禁开启记录、访客记录等
+        </p>
+        <a href="/logs" class="btn btn-secondary">
+            📜 查看日志
+        </a>
+    </div>
+</div>
+
+<!-- 紧急模式弹窗 -->
+<div id="emergencyModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 1000; align-items: center; justify-content: center;">
+    <div style="background: white; padding: 30px; border-radius: 12px; max-width: 400px; width: 90%;">
+        <h3 style="margin-bottom: 20px; color: #dc3545;">🚨 紧急模式</h3>
+        <p style="margin-bottom: 20px; color: #6c757d;">
+            紧急模式将影响所有门禁，请谨慎操作。
+        </p>
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+            <button class="btn btn-danger" onclick="setEmergency('lockdown')">
+                🔒 全部锁定（锁定模式）
+            </button>
+            <button class="btn btn-warning" onclick="setEmergency('evacuation')">
+                🚪 全部打开（疏散模式）
+            </button>
+            <button class="btn btn-secondary" onclick="setEmergency('normal')">
+                ✅ 恢复正常
+            </button>
+            <button class="btn btn-secondary" onclick="hideEmergencyModal()">
+                取消
+            </button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // 开锁
+    async function unlockDoor(doorId, doorName) {
+        if (!confirm(`确定要打开 "${doorName}" 吗？`)) {
+            return;
+        }
+
+        try {
+            const data = await apiRequest(`/api/v1/doors/${doorId}/unlock`, {
+                method: 'POST'
+            });
+            showAlert('开锁成功', 'success');
+        } catch (e) {
+            showAlert('开锁失败: ' + e.message, 'error');
+        }
+    }
+
+    // 显示紧急模式弹窗
+    function showEmergencyModal() {
+        document.getElementById('emergencyModal').style.display = 'flex';
+    }
+
+    // 隐藏紧急模式弹窗
+    function hideEmergencyModal() {
+        document.getElementById('emergencyModal').style.display = 'none';
+    }
+
+    // 设置紧急模式
+    async function setEmergency(mode) {
+        let payload = {};
+        if (mode === 'lockdown') {
+            payload = { lockdown: true, evacuation: false };
+        } else if (mode === 'evacuation') {
+            payload = { lockdown: false, evacuation: true };
+        } else {
+            payload = { lockdown: false, evacuation: false };
+        }
+
+        try {
+            const data = await apiRequest('/api/v1/doors/emergency', {
+                method: 'PUT',
+                body: JSON.stringify(payload)
+            });
+            showAlert('紧急模式设置成功', 'success');
+            hideEmergencyModal();
+        } catch (e) {
+            showAlert('设置失败: ' + e.message, 'error');
+        }
+    }
+
+    // 导出门禁列表
+    function exportDoors() {
+        // 获取表格数据并导出为 CSV
+        const rows = document.querySelectorAll('.table tbody tr');
+        let csv = '名称,完整名称,门状态,门锁状态\n';
+
+        rows.forEach(row => {
+            const cells = row.querySelectorAll('td');
+            const name = cells[0].textContent.trim();
+            const fullName = cells[1].textContent.trim();
+            const doorStatus = cells[2].textContent.trim();
+            const lockStatus = cells[3].textContent.trim();
+            csv += `"${name}","${fullName}","${doorStatus}","${lockStatus}"\n`;
+        });
+
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `doors_${new Date().toISOString().slice(0,10)}.csv`;
+        link.click();
+    }
+</script>
+{% endblock %}

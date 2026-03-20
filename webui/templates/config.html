@@ -1,0 +1,305 @@
+{% extends "base.html" %}
+
+{% block title %}系统配置 - UniFi Access Gateway{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">UniFi Access 连接配置</h2>
+        <span id="accessStatus" class="badge badge-secondary">检查中...</span>
+    </div>
+
+    <form id="accessConfigForm">
+        <div class="grid grid-2">
+            <div class="form-group">
+                <label class="form-label">Access 主机 IP *</label>
+                <input type="text" name="host" class="form-input" value="{{ config.access.host }}" placeholder="192.168.1.100" required>
+                <p class="form-hint">UniFi Access 控制器的 IP 地址</p>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">API 端口</label>
+                <input type="number" name="port" class="form-input" value="{{ config.access.port or 12445 }}" placeholder="12445">
+                <p class="form-hint">默认端口 12445</p>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label">API Token *</label>
+            <input type="password" name="api_token" class="form-input" value="" placeholder="输入新的 Token 或留空保持原值">
+            <p class="form-hint">从 UniFi Portal 获取的 API Token，留空表示不修改</p>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label">
+                <input type="checkbox" name="verify_ssl" {% if config.access.verify_ssl %}checked{% endif %}>
+                验证 SSL 证书
+            </label>
+            <p class="form-hint">Access 使用自签名证书，通常不需要勾选</p>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label">
+                <input type="checkbox" name="use_proxy" {% if config.access.use_proxy %}checked{% endif %}>
+                使用 UniFi OS 代理模式
+            </label>
+            <p class="form-hint">如果 Access 集成在 UniFi OS 控制台中，使用 443 端口和代理路径</p>
+        </div>
+
+        <div style="display: flex; gap: 10px;">
+            <button type="button" class="btn btn-secondary" onclick="testAccessConnection()">
+                🔌 测试连接
+            </button>
+            <button type="submit" class="btn btn-primary">
+                💾 保存配置
+            </button>
+        </div>
+    </form>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">服务配置</h2>
+    </div>
+
+    <form id="serverConfigForm">
+        <div class="grid grid-2">
+            <div class="form-group">
+                <label class="form-label">监听端口</label>
+                <input type="number" name="port" class="form-input" value="{{ config.server.port }}" placeholder="8886">
+                <p class="form-hint">Gateway 服务端口，修改后需要重启服务</p>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">日志级别</label>
+                <select name="log_level" class="form-input">
+                    <option value="DEBUG" {% if config.logging.level == 'DEBUG' %}selected{% endif %}>DEBUG</option>
+                    <option value="INFO" {% if config.logging.level == 'INFO' %}selected{% endif %}>INFO</option>
+                    <option value="WARNING" {% if config.logging.level == 'WARNING' %}selected{% endif %}>WARNING</option>
+                    <option value="ERROR" {% if config.logging.level == 'ERROR' %}selected{% endif %}>ERROR</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="grid grid-2">
+            <div class="form-group">
+                <label class="form-label">日志保留天数</label>
+                <input type="number" name="cleanup_days" class="form-input" value="{{ config.logging.cleanup_days }}" placeholder="30">
+                <p class="form-hint">超过此天数的日志将被自动清理</p>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">单个日志文件大小 (MB)</label>
+                <input type="number" name="max_size_mb" class="form-input" value="{{ config.logging.max_size_mb }}" placeholder="100">
+                <p class="form-hint">超过此大小将自动轮转</p>
+            </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary">
+            💾 保存配置
+        </button>
+    </form>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">管理员密码</h2>
+    </div>
+
+    <form id="passwordForm">
+        <div class="form-group">
+            <label class="form-label">当前密码</label>
+            <input type="password" name="current_password" class="form-input" required>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label">新密码</label>
+            <input type="password" name="new_password" class="form-input" required>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label">确认新密码</label>
+            <input type="password" name="confirm_password" class="form-input" required>
+        </div>
+
+        <button type="submit" class="btn btn-primary">
+            🔐 修改密码
+        </button>
+    </form>
+</div>
+
+<div class="card" style="background: #fff5f5;">
+    <div class="card-header">
+        <h2 class="card-title" style="color: #dc3545;">危险操作</h2>
+    </div>
+
+    <div style="display: flex; gap: 10px;">
+        <button class="btn btn-danger" onclick="resetConfig()">
+            🔄 重置所有配置
+        </button>
+        <button class="btn btn-danger" onclick="clearLogs()">
+            🗑️ 清空所有日志
+        </button>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // 检查 Access 连接状态
+    async function checkAccessStatus() {
+        try {
+            const data = await apiRequest('/health');
+            const statusEl = document.getElementById('accessStatus');
+
+            if (data.access.connected) {
+                statusEl.textContent = '已连接';
+                statusEl.className = 'badge badge-success';
+            } else if (data.access.configured) {
+                statusEl.textContent = '连接失败';
+                statusEl.className = 'badge badge-error';
+            } else {
+                statusEl.textContent = '未配置';
+                statusEl.className = 'badge badge-warning';
+            }
+        } catch (e) {
+            document.getElementById('accessStatus').textContent = '检查失败';
+        }
+    }
+
+    // 测试 Access 连接
+    async function testAccessConnection() {
+        const form = document.getElementById('accessConfigForm');
+        const formData = new FormData(form);
+
+        const apiToken = formData.get('api_token');
+
+        const payload = {
+            host: formData.get('host'),
+            api_token: apiToken,
+            port: parseInt(formData.get('port')) || 12445,
+            verify_ssl: formData.has('verify_ssl'),
+            use_proxy: formData.has('use_proxy')
+        };
+
+        if (!payload.host) {
+            showAlert('请输入 Access 主机 IP', 'error');
+            return;
+        }
+
+        if (!apiToken) {
+            showAlert('请输入 API Token', 'error');
+            return;
+        }
+
+        showLoading();
+        try {
+            const data = await apiRequest('/api/v1/system/test-access', {
+                method: 'POST',
+                body: JSON.stringify(payload)
+            });
+
+            if (data.success) {
+                showAlert('连接成功！', 'success');
+            } else {
+                showAlert('连接失败: ' + (data.error || '未知错误'), 'error');
+            }
+        } catch (e) {
+            showAlert('测试失败: ' + e.message, 'error');
+        } finally {
+            hideLoading();
+        }
+    }
+
+    // Access 配置表单提交
+    document.getElementById('accessConfigForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+
+        const formData = new FormData(this);
+        const payload = {
+            host: formData.get('host'),
+            api_token: formData.get('api_token') || undefined,
+            port: parseInt(formData.get('port')) || 12445,
+            verify_ssl: formData.has('verify_ssl')
+        };
+
+        try {
+            const data = await apiRequest('/api/v1/system/access-credentials', {
+                method: 'PUT',
+                body: JSON.stringify(payload)
+            });
+            showAlert('Access 配置保存成功', 'success');
+            checkAccessStatus();
+        } catch (e) {
+            showAlert('保存失败: ' + e.message, 'error');
+        }
+    });
+
+    // 服务配置表单提交
+    document.getElementById('serverConfigForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+
+        const formData = new FormData(this);
+        const payload = {
+            server: {
+                port: parseInt(formData.get('port'))
+            },
+            logging: {
+                level: formData.get('log_level'),
+                cleanup_days: parseInt(formData.get('cleanup_days')),
+                max_size_mb: parseInt(formData.get('max_size_mb'))
+            }
+        };
+
+        try {
+            const data = await apiRequest('/api/v1/system/config', {
+                method: 'PUT',
+                body: JSON.stringify(payload)
+            });
+            showAlert('服务配置保存成功，重启后生效', 'success');
+        } catch (e) {
+            showAlert('保存失败: ' + e.message, 'error');
+        }
+    });
+
+    // 修改密码表单提交
+    document.getElementById('passwordForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+
+        const formData = new FormData(this);
+
+        if (formData.get('new_password') !== formData.get('confirm_password')) {
+            showAlert('两次输入的新密码不一致', 'error');
+            return;
+        }
+
+        // 这里需要后端支持修改密码的 API
+        showAlert('密码修改功能需要后端支持', 'warning');
+    });
+
+    // 重置配置
+    async function resetConfig() {
+        if (!confirm('确定要重置所有配置吗？此操作不可恢复。')) {
+            return;
+        }
+
+        if (!confirm('再次确认：重置后将丢失所有配置，包括 Access 连接信息。')) {
+            return;
+        }
+
+        showAlert('重置功能需要后端支持', 'warning');
+    }
+
+    // 清空日志
+    async function clearLogs() {
+        if (!confirm('确定要清空所有日志吗？此操作不可恢复。')) {
+            return;
+        }
+
+        showAlert('清空日志功能需要后端支持', 'warning');
+    }
+
+    // 页面加载时检查状态
+    checkAccessStatus();
+</script>
+{% endblock %}

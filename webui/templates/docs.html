@@ -1,0 +1,450 @@
+{% extends "base.html" %}
+
+{% block title %}API 文档 - UniFi Access Gateway{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">UniFi Access Gateway API 文档</h2>
+        <div style="display: flex; gap: 10px;">
+            <a href="/docs/download" class="btn btn-primary btn-sm">
+                📥 下载 API 文档 (Markdown)
+            </a>
+            <a href="/docs/openapi.json" class="btn btn-secondary btn-sm" download>
+                📥 OpenAPI (JSON)
+            </a>
+        </div>
+    </div>
+
+    <div style="margin-bottom: 20px;">
+        <p style="color: #6c757d;">
+            本文档描述了 UniFi Access Gateway 的所有 API 端点，供第三方系统集成使用。
+        </p>
+    </div>
+
+    <div class="tabs">
+        <div class="tab active" onclick="showTab('overview')">概览</div>
+        <div class="tab" onclick="showTab('doors')">门禁 API</div>
+        <div class="tab" onclick="showTab('users')">用户 API</div>
+        <div class="tab" onclick="showTab('logs')">日志 API</div>
+        <div class="tab" onclick="showTab('system')">系统 API</div>
+        <div class="tab" onclick="showTab('webhooks')">Webhooks</div>
+    </div>
+
+    <!-- 概览 -->
+    <div id="tab-overview" class="tab-content">
+        <h3>基础信息</h3>
+        <div class="code-block" style="margin-bottom: 20px;">
+Base URL: http://{{ request.host }}
+Protocol: HTTP/HTTPS
+Content-Type: application/json
+        </div>
+
+        <h3>认证方式</h3>
+        <p>当前版本不需要额外认证，直接调用即可。后续版本将支持 API Key 认证。</p>
+
+        <h3>响应格式</h3>
+        <div class="code-block" style="margin-bottom: 20px;">
+{
+    "message": "操作成功",
+    "data": { ... },
+    "error": null
+}
+        </div>
+
+        <h3>错误响应</h3>
+        <div class="code-block" style="margin-bottom: 20px;">
+HTTP/1.1 400 Bad Request
+Content-Type: application/json
+
+{
+    "error": "错误描述",
+    "code": "ERROR_CODE"
+}
+        </div>
+
+        <h3>HTTP 状态码</h3>
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>状态码</th>
+                    <th>含义</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td>200</td><td>请求成功</td></tr>
+                <tr><td>400</td><td>请求参数错误</td></tr>
+                <tr><td>401</td><td>未授权</td></tr>
+                <tr><td>404</td><td>资源不存在</td></tr>
+                <tr><td>500</td><td>服务器内部错误</td></tr>
+                <tr><td>503</td><td>服务未配置（如 Access 未连接）</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- 门禁 API -->
+    <div id="tab-doors" class="tab-content" style="display: none;">
+        <h3>门禁控制 API</h3>
+
+        <div class="card" style="margin-bottom: 20px;">
+            <div class="card-header">
+                <h4 class="card-title">GET /api/v1/doors</h4>
+                <span class="badge badge-info">查询</span>
+            </div>
+            <p>获取所有门禁列表</p>
+            <div class="code-block">
+Response:
+{
+    "doors": [
+        {
+            "id": "door_xxx",
+            "name": "前门",
+            "full_name": "办公楼-前门",
+            "door_position_status": "closed",
+            "door_lock_relay_status": "lock"
+        }
+    ],
+    "count": 1
+}
+            </div>
+        </div>
+
+        <div class="card" style="margin-bottom: 20px;">
+            <div class="card-header">
+                <h4 class="card-title">POST /api/v1/doors/{id}/unlock</h4>
+                <span class="badge badge-success">操作</span>
+            </div>
+            <p>远程开锁</p>
+            <div class="code-block">
+Request:
+{
+    "actor_id": "user_xxx",
+    "actor_name": "管理员",
+    "extra": {"reason": "访客来访"}
+}
+
+Response:
+{
+    "message": "Door unlocked successfully",
+    "result": { ... }
+}
+            </div>
+        </div>
+
+        <div class="card" style="margin-bottom: 20px;">
+            <div class="card-header">
+                <h4 class="card-title">GET /api/v1/doors/{id}</h4>
+                <span class="badge badge-info">查询</span>
+            </div>
+            <p>获取单个门禁详情</p>
+        </div>
+
+        <div class="card" style="margin-bottom: 20px;">
+            <div class="card-header">
+                <h4 class="card-title">PUT /api/v1/doors/{id}/lock-rule</h4>
+                <span class="badge badge-success">操作</span>
+            </div>
+            <p>设置门锁规则</p>
+            <div class="code-block">
+Request:
+{
+    "type": "custom",
+    "interval": 300
+}
+
+// type 可选值:
+// - keep_lock: 保持锁定
+// - keep_unlock: 保持解锁
+// - custom: 自定义时长（需指定 interval，单位秒）
+// - reset: 重置为初始状态
+// - lock_early: 提前锁定
+// - lock_now: 立即锁定
+            </div>
+        </div>
+
+        <div class="card" style="margin-bottom: 20px;">
+            <div class="card-header">
+                <h4 class="card-title">PUT /api/v1/doors/emergency</h4>
+                <span class="badge badge-warning">紧急</span>
+            </div>
+            <p>设置紧急状态</p>
+            <div class="code-block">
+Request:
+{
+    "lockdown": false,
+    "evacuation": false
+}
+
+// lockdown: true 表示锁定所有门
+// evacuation: true 表示打开所有门
+            </div>
+        </div>
+    </div>
+
+    <!-- 用户 API -->
+    <div id="tab-users" class="tab-content" style="display: none;">
+        <h3>用户管理 API</h3>
+
+        <div class="card" style="margin-bottom: 20px;">
+            <div class="card-header">
+                <h4 class="card-title">GET /api/v1/users</h4>
+                <span class="badge badge-info">查询</span>
+            </div>
+            <p>获取用户列表</p>
+            <div class="code-block">
+Query Parameters:
+- expand: 扩展字段，如 access_policy
+            </div>
+        </div>
+
+        <div class="card" style="margin-bottom: 20px;">
+            <div class="card-header">
+                <h4 class="card-title">POST /api/v1/users</h4>
+                <span class="badge badge-success">创建</span>
+            </div>
+            <p>创建新用户</p>
+            <div class="code-block">
+Request:
+{
+    "first_name": "三",
+    "last_name": "张",
+    "email": "zhangsan@example.com",
+    "employee_number": "10001"
+}
+            </div>
+        </div>
+
+        <div class="card" style="margin-bottom: 20px;">
+            <div class="card-header">
+                <h4 class="card-title">PUT /api/v1/users/{id}</h4>
+                <span class="badge badge-success">更新</span>
+            </div>
+            <p>更新用户信息</p>
+        </div>
+
+        <div class="card" style="margin-bottom: 20px;">
+            <div class="card-header">
+                <h4 class="card-title">DELETE /api/v1/users/{id}</h4>
+                <span class="badge badge-error">删除</span>
+            </div>
+            <p>删除用户</p>
+        </div>
+
+        <div class="card" style="margin-bottom: 20px;">
+            <div class="card-header">
+                <h4 class="card-title">POST /api/v1/users/{id}/nfc</h4>
+                <span class="badge badge-success">操作</span>
+            </div>
+            <p>分配 NFC 卡给用户</p>
+            <div class="code-block">
+Request:
+{
+    "card_id": "nfc_card_xxx"
+}
+            </div>
+        </div>
+
+        <div class="card" style="margin-bottom: 20px;">
+            <div class="card-header">
+                <h4 class="card-title">POST /api/v1/users/{id}/pin</h4>
+                <span class="badge badge-success">操作</span>
+            </div>
+            <p>分配 PIN 码给用户</p>
+            <div class="code-block">
+Request:
+{
+    "pin_code": "123456"
+}
+            </div>
+        </div>
+
+        <div class="card" style="margin-bottom: 20px;">
+            <div class="card-header">
+                <h4 class="card-title">POST /api/v1/import/users</h4>
+                <span class="badge badge-success">批量导入</span>
+            </div>
+            <p>批量导入用户（支持 CSV 文件，UTF-8 编码）</p>
+            <div class="code-block">
+Content-Type: multipart/form-data
+
+Form Data:
+- file: CSV 文件
+- skip_first_row: true/false (是否跳过表头)
+
+CSV 格式:
+姓,名,邮箱,工号,NFC卡号,PIN码
+张,三,zhangsan@example.com,10001,ABC123,123456
+李,四,lisi@example.com,10002,DEF456,654321
+            </div>
+        </div>
+
+        <div class="card" style="margin-bottom: 20px;">
+            <div class="card-header">
+                <h4 class="card-title">GET /api/v1/import/users/template</h4>
+                <span class="badge badge-info">模板</span>
+            </div>
+            <p>下载 CSV 导入模板文件</p>
+        </div>
+    </div>
+
+    <!-- 日志 API -->
+    <div id="tab-logs" class="tab-content" style="display: none;">
+        <h3>日志查询 API</h3>
+
+        <div class="card" style="margin-bottom: 20px;">
+            <div class="card-header">
+                <h4 class="card-title">GET /api/v1/logs</h4>
+                <span class="badge badge-info">查询</span>
+            </div>
+            <p>查询系统日志</p>
+            <div class="code-block">
+Query Parameters:
+- topic: 日志主题 (all, door_openings, critical, updates, device_events, admin_activity, visitor)
+- since: 开始时间戳
+- until: 结束时间戳
+- actor_id: 操作者 ID
+- page: 页码
+- per_page: 每页数量
+            </div>
+        </div>
+
+        <div class="card" style="margin-bottom: 20px;">
+            <div class="card-header">
+                <h4 class="card-title">GET /api/v1/logs/export</h4>
+                <span class="badge badge-info">导出</span>
+            </div>
+            <p>导出日志为 CSV 文件</p>
+        </div>
+
+        <div class="card" style="margin-bottom: 20px;">
+            <div class="card-header">
+                <h4 class="card-title">GET /api/v1/logs/door-openings</h4>
+                <span class="badge badge-info">查询</span>
+            </div>
+            <p>获取门禁开启记录（简化接口）</p>
+            <div class="code-block">
+Query Parameters:
+- since: 小时前（默认 24）
+- door_id: 指定门 ID
+- user_id: 指定用户 ID
+            </div>
+        </div>
+    </div>
+
+    <!-- 系统 API -->
+    <div id="tab-system" class="tab-content" style="display: none;">
+        <h3>系统管理 API</h3>
+
+        <div class="card" style="margin-bottom: 20px;">
+            <div class="card-header">
+                <h4 class="card-title">GET /health</h4>
+                <span class="badge badge-info">查询</span>
+            </div>
+            <p>健康检查</p>
+            <div class="code-block">
+Response:
+{
+    "status": "healthy",
+    "timestamp": "2024-01-01T00:00:00",
+    "version": "1.0.0",
+    "access": {
+        "connected": true,
+        "configured": true
+    }
+}
+            </div>
+        </div>
+
+        <div class="card" style="margin-bottom: 20px;">
+            <div class="card-header">
+                <h4 class="card-title">GET /system/status</h4>
+                <span class="badge badge-info">查询</span>
+            </div>
+            <p>获取系统状态</p>
+        </div>
+
+        <div class="card" style="margin-bottom: 20px;">
+            <div class="card-header">
+                <h4 class="card-title">PUT /system/access-credentials</h4>
+                <span class="badge badge-success">配置</span>
+            </div>
+            <p>更新 Access 连接配置</p>
+            <div class="code-block">
+Request:
+{
+    "host": "192.168.1.100",
+    "api_token": "your_token_here",
+    "port": 12445,
+    "verify_ssl": false
+}
+            </div>
+        </div>
+    </div>
+
+    <!-- Webhooks -->
+    <div id="tab-webhooks" class="tab-content" style="display: none;">
+        <h3>Webhook 事件</h3>
+
+        <p style="margin-bottom: 20px;">
+            UniFi Access 可以通过 Webhook 将事件推送到 Gateway。配置 Webhook URL 为：
+            <code>http://your-gateway-ip:port/webhooks/access</code>
+        </p>
+
+        <h4>支持的事件类型</h4>
+        <table class="table" style="margin-bottom: 20px;">
+            <thead>
+                <tr>
+                    <th>事件</th>
+                    <th>描述</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td>access.doorbell.incoming</td><td>门铃响起</td></tr>
+                <tr><td>access.doorbell.completed</td><td>门铃事件完成</td></tr>
+                <tr><td>access.door.unlock</td><td>门禁解锁</td></tr>
+                <tr><td>access.device.dps_status</td><td>门状态变化</td></tr>
+                <tr><td>access.device.emergency_status</td><td>紧急状态变化</td></tr>
+                <tr><td>access.visitor.status.changed</td><td>访客状态变化</td></tr>
+            </tbody>
+        </table>
+
+        <h4>Webhook 数据格式</h4>
+        <div class="code-block" style="margin-bottom: 20px;">
+{
+    "event": "access.door.unlock",
+    "timestamp": 1690770546,
+    "door_id": "door_xxx",
+    "door_name": "前门",
+    "actor_id": "user_xxx",
+    "actor_name": "张三",
+    "method": "nfc"
+}
+        </div>
+
+        <h4>签名验证</h4>
+        <p>Gateway 支持验证 Webhook 签名，在配置中设置 webhook.secret 后，Gateway 会验证请求头中的 X-Webhook-Signature。</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    function showTab(tabName) {
+        // 隐藏所有 tab 内容
+        document.querySelectorAll('.tab-content').forEach(el => {
+            el.style.display = 'none';
+        });
+
+        // 移除所有 tab 的 active 类
+        document.querySelectorAll('.tab').forEach(el => {
+            el.classList.remove('active');
+        });
+
+        // 显示选中的 tab 内容
+        document.getElementById('tab-' + tabName).style.display = 'block';
+
+        // 添加 active 类到选中的 tab
+        event.target.classList.add('active');
+    }
+</script>
+{% endblock %}

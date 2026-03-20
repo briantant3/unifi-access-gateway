@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{% set hide_header = true %}
+
+{% block title %}登录 - UniFi Access Gateway{% endblock %}
+
+{% block content %}
+<div class="login-container">
+    <div class="login-box">
+        <div class="login-title">
+            <h1>🔐 UniFi Access Gateway</h1>
+            <p>请登录以继续</p>
+        </div>
+
+        <form method="POST" action="/login">
+            <div class="form-group">
+                <label class="form-label">用户名</label>
+                <input type="text" name="username" class="form-input" value="admin" required>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">密码</label>
+                <input type="password" name="password" class="form-input" required autofocus>
+            </div>
+
+            <button type="submit" class="btn btn-primary" style="width: 100%;">
+                登录
+            </button>
+        </form>
+    </div>
+</div>
+{% endblock %}

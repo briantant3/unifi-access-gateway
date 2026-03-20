@@ -1,0 +1,32 @@
+# UniFi Access Gateway 依赖
+# 生成离线包命令: pip download -r requirements.txt -d deps/packages/
+
+# Web 框架
+flask==3.0.3
+flask-cors==4.0.1
+werkzeug==3.0.3
+
+# HTTP 客户端
+requests==2.31.0
+urllib3==2.2.1
+certifi==2024.2.2
+charset-normalizer==3.3.2
+idna==3.7
+
+# 配置管理
+pyyaml==6.0.1
+
+# 加密
+cryptography==42.0.7
+
+# 日志处理
+python-json-logger==2.0.7
+
+# 时间处理
+python-dateutil==2.9.0.post0
+
+# 数据验证
+pydantic==2.7.1
+
+# 工具
+click==8.1.7

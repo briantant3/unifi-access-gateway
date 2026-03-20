@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+
+{% block title %}仪表盘 - UniFi Access Gateway{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">系统状态</h2>
+        <span class="badge {% if access_status.connected %}badge-success{% elif access_status.configured %}badge-error{% else %}badge-warning{% endif %}">
+            {% if access_status.connected %}
+                ✅ 已连接
+            {% elif access_status.configured %}
+                ❌ 连接失败
+            {% else %}
+                ⚠️ 未配置
+            {% endif %}
+        </span>
+    </div>
+
+    {% if not access_status.configured %}
+    <div class="alert alert-warning">
+        <strong>尚未配置 UniFi Access</strong><br>
+        请前往<a href="/config">系统配置</a>页面设置 Access 连接信息。
+    </div>
+    {% elif not access_status.connected %}
+    <div class="alert alert-error">
+        <strong>无法连接到 UniFi Access</strong><br>
+        错误信息：{{ access_status.error }}<br>
+        请检查配置是否正确。
+    </div>
+    {% else %}
+    <div class="grid grid-4">
+        <div class="stat-card">
+            <div class="stat-value">{{ doors|length }}</div>
+            <div class="stat-label">门禁数量</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">{{ users_count }}</div>
+            <div class="stat-label">用户数量</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value">{{ access_status.configured and '是' or '否' }}</div>
+            <div class="stat-label">已配置</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" id="health-status">检查中...</div>
+            <div class="stat-label">服务状态</div>
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+{% if access_status.connected %}
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">门禁状态</h2>
+        <a href="/doors" class="btn btn-secondary btn-sm">查看全部</a>
+    </div>
+
+    {% if doors %}
+    <table class="table">
+        <thead>
+            <tr>
+                <th>名称</th>
+                <th>状态</th>
+                <th>门锁</th>
+                <th>操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for door in doors[:5] %}
+            <tr>
+                <td>{{ door.name or door.full_name or door.id }}</td>
+                <td>
+                    <span class="badge {% if door.door_position_status == 'closed' %}badge-success{% else %}badge-warning{% endif %}">
+                        {{ door.door_position_status == 'closed' and '关闭' or '打开' }}
+                    </span>
+                </td>
+                <td>
+                    <span class="badge {% if door.door_lock_relay_status == 'lock' %}badge-success{% else %}badge-warning{% endif %}">
+                        {{ door.door_lock_relay_status == 'lock' and '锁定' or '解锁' }}
+                    </span>
+                </td>
+                <td>
+                    <button class="btn btn-primary btn-sm" onclick="unlockDoor('{{ door.id }}')">
+                        开锁
+                    </button>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p style="text-align: center; color: #6c757d; padding: 40px;">
+        暂无门禁数据
+    </p>
+    {% endif %}
+</div>
+
+<div class="grid grid-2">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">快速操作</h2>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+            <a href="/users" class="btn btn-secondary">
+                👥 管理用户
+            </a>
+            <a href="/logs" class="btn btn-secondary">
+                📜 查看日志
+            </a>
+            <a href="/config" class="btn btn-secondary">
+                ⚙️ 系统配置
+            </a>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">API 信息</h2>
+        </div>
+        <div class="code-block">
+            <div>Health: <code>GET /health</code></div>
+            <div>门禁列表: <code>GET /api/v1/doors</code></div>
+            <div>开锁: <code>POST /api/v1/doors/{id}/unlock</code></div>
+            <div>用户列表: <code>GET /api/v1/users</code></div>
+        </div>
+        <p style="margin-top: 15px;">
+            <a href="/docs" class="btn btn-secondary btn-sm">查看完整文档</a>
+        </p>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // 检查服务健康状态
+    async function checkHealth() {
+        try {
+            const data = await apiRequest('/health');
+            document.getElementById('health-status').textContent = '正常';
+            document.getElementById('health-status').style.color = '#00d4aa';
+        } catch (e) {
+            document.getElementById('health-status').textContent = '异常';
+            document.getElementById('health-status').style.color = '#dc3545';
+        }
+    }
+
+    // 开锁
+    async function unlockDoor(doorId) {
+        if (!confirm('确定要远程开锁吗？')) {
+            return;
+        }
+
+        try {
+            const data = await apiRequest(`/api/v1/doors/${doorId}/unlock`, {
+                method: 'POST'
+            });
+            showAlert('开锁成功', 'success');
+        } catch (e) {
+            showAlert('开锁失败: ' + e.message, 'error');
+        }
+    }
+
+    // 页面加载时检查健康状态
+    checkHealth();
+</script>
+{% endblock %}
